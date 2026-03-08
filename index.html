@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>YT Video Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top right, #1e1b4b, #000000);
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .chat-container::-webkit-scrollbar {
+            width: 4px;
+        }
+        .chat-container::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.1);
+            border-radius: 10px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .loader {
+            animation: spin 1s linear infinite;
+        }
+    </style>
+</head>
+<body class="text-gray-100 flex flex-col">
+
+    <header class="p-4 glass flex justify-between items-center z-10">
+        <div class="flex items-center gap-2">
+            <div class="bg-red-600 p-1.5 rounded-lg">
+                <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+            </div>
+            <h1 class="text-xl font-bold tracking-tight">YT<span class="text-red-500">GPT</span></h1>
+        </div>
+        <button onclick="toggleModal('settings-modal')" class="p-2 hover:bg-white/10 rounded-full transition">
+            <i data-lucide="settings" class="w-6 h-6"></i>
+        </button>
+    </header>
+
+    <main class="flex-1 flex flex-col overflow-hidden p-4 gap-4">
+        
+        <div class="glass rounded-2xl p-4 flex gap-2">
+            <input type="text" id="yt-url" 
+                placeholder="Paste YouTube URL..." 
+                class="bg-transparent flex-1 outline-none text-sm placeholder:text-gray-500">
+            <button onclick="loadTranscript()" id="load-btn"
+                class="bg-white text-black px-4 py-2 rounded-xl font-semibold text-sm hover:bg-gray-200 transition flex items-center gap-2">
+                <span>Load</span>
+                <i data-lucide="zap" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+        <div id="chat-box" class="chat-container flex-1 overflow-y-auto space-y-4 pr-2">
+            <div class="flex justify-start">
+                <div class="glass rounded-2xl p-4 max-w-[85%] text-sm text-gray-300">
+                    Welcome. Paste a YouTube URL above to fetch the transcript, then ask anything about the video.
+                </div>
+            </div>
+        </div>
+
+        <div id="global-loader" class="hidden flex justify-center py-2">
+            <div class="loader border-2 border-white/20 border-t-white rounded-full w-6 h-6"></div>
+        </div>
+
+        <div class="glass rounded-2xl p-2 flex items-center gap-2 focus-within:ring-1 ring-white/20">
+            <textarea id="user-input" rows="1" 
+                placeholder="Ask about the video..."
+                class="bg-transparent flex-1 p-2 outline-none text-sm resize-none max-h-32"></textarea>
+            <button onclick="sendMessage()" class="bg-indigo-600 p-3 rounded-xl hover:bg-indigo-500 transition">
+                <i data-lucide="send" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </main>
+
+    <div id="settings-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-6">
+        <div class="glass w-full max-w-sm rounded-3xl p-6 space-y-6">
+            <div class="flex justify-between items-center">
+                <h2 class="text-xl font-bold">Configuration</h2>
+                <button onclick="toggleModal('settings-modal')"><i data-lucide="x"></i></button>
+            </div>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="text-xs text-gray-400 mb-1 block">OpenRouter API Key</label>
+                    <input type="password" id="api-key" 
+                        class="w-full bg-white/5 border border-white/10 rounded-xl p-3 outline-none focus:border-indigo-500"
+                        placeholder="sk-or-v1-...">
+                </div>
+                <div>
+                    <label class="text-xs text-gray-400 mb-1 block">Model Name</label>
+                    <input type="text" id="model-name" 
+                        class="w-full bg-white/5 border border-white/10 rounded-xl p-3 outline-none focus:border-indigo-500"
+                        placeholder="e.g. google/gemini-2.0-flash-001">
+                </div>
+            </div>
+
+            <button onclick="saveSettings()" class="w-full bg-white text-black font-bold py-4 rounded-2xl hover:bg-gray-200 transition">
+                Save Changes
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Icons
+        lucide.createIcons();
+
+        let videoContext = "";
+
+        // Load Settings on Start
+        document.getElementById('api-key').value = localStorage.getItem('or_key') || '';
+        document.getElementById('model-name').value = localStorage.getItem('or_model') || 'google/gemini-2.0-flash-001';
+
+        function toggleModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.toggle('hidden');
+        }
+
+        function saveSettings() {
+            localStorage.setItem('or_key', document.getElementById('api-key').value);
+            localStorage.setItem('or_model', document.getElementById('model-name').value);
+            toggleModal('settings-modal');
+        }
+
+        function appendMessage(role, text) {
+            const chatBox = document.getElementById('chat-box');
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+            
+            const msg = document.createElement('div');
+            msg.className = role === 'user' 
+                ? 'bg-indigo-600 rounded-2xl p-4 max-w-[85%] text-sm shadow-xl' 
+                : 'glass rounded-2xl p-4 max-w-[85%] text-sm border-white/5 shadow-xl';
+            msg.innerText = text;
+
+            wrapper.appendChild(msg);
+            chatBox.appendChild(wrapper);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        async function loadTranscript() {
+            const url = document.getElementById('yt-url').value;
+            if (!url) return alert("Please paste a URL first");
+
+            const btn = document.getElementById('load-btn');
+            const loader = document.getElementById('global-loader');
+            
+            btn.disabled = true;
+            loader.classList.remove('hidden');
+
+            try {
+                // Using Jina Reader API
+                const response = await fetch(`https://r.jina.ai/${url}`);
+                const data = await response.text();
+                
+                videoContext = data;
+                appendMessage('system', "✅ Transcript loaded! You can now ask questions about this video.");
+            } catch (error) {
+                appendMessage('system', "❌ Error fetching transcript. Ensure the URL is public.");
+                console.error(error);
+            } finally {
+                btn.disabled = false;
+                loader.classList.add('hidden');
+            }
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const text = input.value.trim();
+            const apiKey = localStorage.getItem('or_key');
+            const model = localStorage.getItem('or_model');
+
+            if (!text) return;
+            if (!apiKey) return toggleModal('settings-modal');
+            if (!videoContext) return alert("Please load a video transcript first.");
+
+            appendMessage('user', text);
+            input.value = "";
+            document.getElementById('global-loader').classList.remove('hidden');
+
+            try {
+                const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${apiKey}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        "model": model,
+                        "messages": [
+                            {
+                                "role": "system", 
+                                "content": `You are a helpful assistant. Here is the transcript context from a YouTube video: ${videoContext.substring(0, 15000)}` 
+                            },
+                            { "role": "user", "content": text }
+                        ]
+                    })
+                });
+
+                const data = await response.json();
+                const aiResponse = data.choices[0].message.content;
+                appendMessage('ai', aiResponse);
+            } catch (error) {
+                appendMessage('system', "❌ Failed to connect to OpenRouter. Check your API key and model name.");
+            } finally {
+                document.getElementById('global-loader').classList.add('hidden');
+            }
+        }
+
+        // Handle enter key for input
+        document.getElementById('user-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+  </html>
